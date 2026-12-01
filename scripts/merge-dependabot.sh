@@ -26,24 +26,21 @@ warn()    { echo -e "${YELLOW}⚠️  ${RESET}$*"; }
 fail()    { echo -e "${RED}❌ ${RESET}$*"; }
 
 usage() {
-  echo "Usage: $0 [OWNER/REPO] [--dry-run] [--admin]"
+  echo "Usage: $0 [OWNER/REPO] [--dry-run]"
   echo
   echo "  OWNER/REPO   GitHub repository (e.g. appcd-dev/genie)."
   echo "               If omitted, inferred from the current git remote."
   echo "  --dry-run    List Dependabot PRs without merging."
-  echo "  --admin      Use admin privileges for merging (bypasses branch protection)."
   exit 1
 }
 
 # ── Parse args ───────────────────────────────────────────────────────────────
 REPO=""
 DRY_RUN=false
-ADMIN_FLAG=false
 
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
-    --admin) ADMIN_FLAG=true ;;
     --help|-h) usage ;;
     *)
       if [[ -z "$REPO" ]]; then
@@ -116,7 +113,6 @@ CONFLICT=0
 FAILED_PRS=()
 
 MERGE_ARGS=(--squash)
-if $ADMIN_FLAG; then MERGE_ARGS+=(--admin); fi
 
 # Sort by PR number (oldest first) so dependent bumps resolve in order.
 # Single jq pass to extract fields and read line by line.
@@ -136,8 +132,12 @@ while IFS="|" read -r pr mergeable status title; do
   fi
 
   # Approve the PR first
-  if [[ "$(gh pr view "$pr" "${REPO_FLAG[@]}" --json author --jq .author.login)" == "dependabot[bot]" ]]; then
-    gh pr review "$pr" "${REPO_FLAG[@]}" --approve >/dev/null 2>&1 || true
+  if ! review_output=$(gh pr review "$pr" "${REPO_FLAG[@]}" --approve 2>&1); then
+    echo -e "${RED}failed to approve${RESET}"
+    echo -e "      ${YELLOW}Reason:${RESET} | $review_output"
+    FAILED=$((FAILED + 1))
+    FAILED_PRS+=("#${pr}")
+    continue
   fi
 
   # Run the merge command and capture std error
