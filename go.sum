@@ -28,8 +28,8 @@ github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.3 h1:7YEvuHU19xA8Ikc8r9uegbo
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.3/go.mod h1:jYPx4d1dVRRoLIqcTiwhsusN4CqE/PLh516bn/LEhWw=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.0 h1:WpAWyVx7if7PLoLTTmthfVjimOfsaJY0P9bnCeznAF8=
 github.com/aws/aws-sdk-go-v2/service/dynamodbstreams v1.48.0/go.mod h1:4OHltsL4eJAx/C2Kkg8IR0rr6+SNrPPbsLHsl3RqlpU=
-github.com/aws/aws-sdk-go-v2/service/ec2 v1.349.0 h1:30gjdtdFyjtXYz//o8mtR/yA3gVmOO6JhKVQHfS9XUs=
-github.com/aws/aws-sdk-go-v2/service/ec2 v1.349.0/go.mod h1:uMJiOkxaT3pV+LAeAvEaXToZ2x3nEnN53HnPdj+pcNo=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.350.2 h1:JohP9To4S31937ChcN87LOGGHWcv/lQ8B96XKUbmV30=
+github.com/aws/aws-sdk-go-v2/service/ec2 v1.350.2/go.mod h1:JbB+shRXmk18Y4V+GnOzGWFkIjA8ZfGSgtPUgs4X+7E=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27 h1:2jIfOe8ZuoStxOkRtVU45zxgvt/qeIRChhm2USOS6g8=
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.27/go.mod h1:LpMjYa8iT3kMkAxsVCGfyXkBDOOKsziY6S2wSpEvY70=
 github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.14 h1:xZolVZk8AKg8m9Axl7IZreaUEOrFmomgaXjWzpiAiWM=
