@@ -15,7 +15,9 @@ When you run ClickHouse on virtual machines instead of Kubernetes, every new ser
 instance launches → chinit boot → node is a healthy cluster member (~2-3 min)
 ```
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/stackgenhq/chinit.svg)](https://pkg.go.dev/github.com/stackgenhq/chinit)
 [![CI](https://github.com/stackgenhq/chinit/actions/workflows/ci.yml/badge.svg)](https://github.com/stackgenhq/chinit/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/stackgenhq/chinit/graph/badge.svg)](https://app.codecov.io/gh/stackgenhq/chinit)
 [![GitHub release](https://img.shields.io/github/v/release/stackgenhq/chinit?include_prereleases)](https://github.com/stackgenhq/chinit/releases)
 [![Go version](https://img.shields.io/github/go-mod/go-version/stackgenhq/chinit)](https://img.shields.io/github/go-mod/go-version/stackgenhq/chinit)
 [![License](https://img.shields.io/github/license/stackgenhq/chinit)](./LICENSE)

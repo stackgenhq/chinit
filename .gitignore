@@ -3,6 +3,8 @@
 
 # Build outputs and local artifacts
 /chinit
+coverage.out
+coverage.html
 manifest.json
 build.log
 _site/
