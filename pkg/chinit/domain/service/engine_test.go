@@ -102,6 +102,26 @@ var _ = Describe("Do", func() {
 		Expect(calls).To(BeNumerically(">", 1), "the window must span multiple attempts (was 1 with the elapsed() bug)")
 	})
 
+	It("reports window exhaustion when a backoff sleep overruns the deadline", func() {
+		calls := 0
+		// The sleep overshoots the whole window (a loaded scheduler can
+		// wake a timer late): the next pre-attempt check finds the window
+		// closed and must report it as exhaustion carrying the op's error.
+		err := Do(context.Background(),
+			Policy{
+				Attempts: 60, BaseDelay: time.Millisecond, MaxDelay: time.Millisecond, Deadline: 20 * time.Millisecond,
+				Sleep: func(time.Duration) { time.Sleep(40 * time.Millisecond) },
+			},
+			func(context.Context) error {
+				calls++
+				return errors.New("disk not visible yet")
+			})
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("retry window exhausted after attempt 1"))
+		Expect(err.Error()).To(ContainSubstring("disk not visible yet"), "the op's last error is the cause, not the context")
+		Expect(calls).To(Equal(1))
+	})
+
 	It("lets a slow resource arrive inside the window (deadline retries until success)", func() {
 		calls := 0
 		err := Do(context.Background(),
