@@ -80,23 +80,17 @@ func retryable(err error) bool { return err != nil && !IsFatal(err) }
 func Do(ctx context.Context, p Policy, op func(ctx context.Context) error) error {
 	p = p.withDefaults()
 
-	// The deadline window spans ALL attempts (Do re-arms a per-attempt
-	// ctx below, but p.Deadline bounds the whole operation: attempts,
-	// sleeps and all). start is the clock the remaining-window
-	// arithmetic below uses.
+	// The deadline window spans ALL attempts: p.Deadline bounds the
+	// whole operation (attempts, sleeps and all). start is the clock the
+	// remaining-window arithmetic below uses.
 	start := time.Now()
+	ctx, cancel := p.windowContext(ctx)
+	defer cancel()
 
 	var lastErr error
 	for attempt := 1; attempt <= p.Attempts; attempt++ {
-		if p.Deadline > 0 {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, p.Deadline)
-			// Cancel on every path: a returning op may finish early;
-			// the next attempt gets a fresh window below.
-			defer cancel()
-		}
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("retry deadline exceeded before attempt %d: %w", attempt, err)
+			return closedWindowError(attempt, lastErr, err)
 		}
 
 		lastErr = op(ctx)
@@ -124,6 +118,28 @@ func Do(ctx context.Context, p Policy, op func(ctx context.Context) error) error
 		lastErr = errors.New("retry policy exhausted")
 	}
 	return fmt.Errorf("after %d attempts: %w", p.Attempts, lastErr)
+}
+
+// windowContext bounds ctx by the policy's Deadline, armed once so the
+// window spans every attempt and sleep. Without a Deadline it returns
+// ctx unchanged with a no-op cancel.
+func (p Policy) windowContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if p.Deadline <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, p.Deadline)
+}
+
+// closedWindowError reports a context that closed before attempt ran.
+// After at least one failed attempt (a backoff sleep overran the window)
+// it is the same window exhaustion the pre-sleep check reports, carrying
+// the op's last error; before the first attempt nothing ran, so the
+// context error is the cause.
+func closedWindowError(attempt int, lastErr, ctxErr error) error {
+	if lastErr != nil && errors.Is(ctxErr, context.DeadlineExceeded) {
+		return fmt.Errorf("retry window exhausted after attempt %d: %w", attempt-1, lastErr)
+	}
+	return fmt.Errorf("retry deadline exceeded before attempt %d: %w", attempt, ctxErr)
 }
 
 // backoff computes the attempt's delay: BaseDelay * Factor^(attempt-1),
