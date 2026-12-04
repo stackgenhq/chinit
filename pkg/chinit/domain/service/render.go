@@ -700,27 +700,22 @@ func (b *Boot) healthGate(ctx context.Context) error {
 	return nil
 }
 
-// retryGate runs the health gate's bounded peer-convergence + schema-sync +
-// re-probe loop (shared by the error path and the degraded-report path).
+// retryGate runs the health gate's bounded backoff + peer-convergence +
+// schema-sync + re-probe loop (shared by the error path and the
+// degraded-report path). Each round waits out the backoff BEFORE healing,
+// so the schema sync observes peers that have had time to come up (a
+// writer still starting when the boot-time sync ran) and the probe that
+// follows judges that fresh sync rather than one a full backoff stale.
 func (b *Boot) retryGate(ctx context.Context, firstErr error) error {
 	err := firstErr
 	for attempt := 1; attempt <= healthRetryAttempts && ctx.Err() == nil; attempt++ {
-		logger.GetLogger(ctx).Warn("health gate degraded: converging peers and retrying schema-sync before the final verdict",
-			"attempt", attempt, "attempts", healthRetryAttempts)
-		if herr := b.configurePeerHosts(ctx); herr != nil {
-			logger.GetLogger(ctx).Warn("WARNING: health-gate peer-hosts convergence failed", "err", herr)
-		}
-		DropDNSCache(ctx)
-		if rerr := b.ConvergeRemoteServers(ctx); rerr != nil {
-			logger.GetLogger(ctx).Warn("WARNING: health-gate remote-servers convergence failed", "err", rerr)
-		}
-		if serr := b.gateSchemaSync(ctx); serr != nil {
-			logger.GetLogger(ctx).Warn("WARNING: health-gate schema-sync retry failed", "err", serr)
-		}
+		logger.GetLogger(ctx).Warn("health gate degraded: waiting, then converging peers and retrying schema-sync before the final verdict",
+			"attempt", attempt, "attempts", healthRetryAttempts, "backoff", healthRetryBackoff)
 		select {
 		case <-time.After(healthRetryBackoff):
 		case <-ctx.Done():
 		}
+		b.healRound(ctx)
 		report, rerr := b.runHealthCheck(ctx)
 		if report != nil {
 			logger.GetLogger(ctx).Warn("cluster health verdict (retry)",
@@ -738,6 +733,22 @@ func (b *Boot) retryGate(ctx context.Context, firstErr error) error {
 	}
 	return fmt.Errorf("post-boot cluster health check still degraded after %d schema-sync retries (boot continues; investigate via RUNBOOK_CLUSTER_HEALTH.md): %w",
 		healthRetryAttempts, err)
+}
+
+// healRound converges peer hosts, the DNS cache and remote_servers, then
+// re-runs schema sync. Each failure is logged and the round continues:
+// the probe that follows reports the outcome.
+func (b *Boot) healRound(ctx context.Context) {
+	if err := b.configurePeerHosts(ctx); err != nil {
+		logger.GetLogger(ctx).Warn("WARNING: health-gate peer-hosts convergence failed", "err", err)
+	}
+	DropDNSCache(ctx)
+	if err := b.ConvergeRemoteServers(ctx); err != nil {
+		logger.GetLogger(ctx).Warn("WARNING: health-gate remote-servers convergence failed", "err", err)
+	}
+	if err := b.gateSchemaSync(ctx); err != nil {
+		logger.GetLogger(ctx).Warn("WARNING: health-gate schema-sync retry failed", "err", err)
+	}
 }
 
 // healthRetryAttempts/backoff bound the health-gate self-healing loop:
