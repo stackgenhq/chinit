@@ -86,7 +86,6 @@ module "dns_tls" {
   source = "./modules/dns_tls"
 
   cluster_name      = var.cluster_name
-  aws_region        = var.region
   vpc_id            = module.network.vpc_id
   private_zone_name = var.dns_zone_name
 

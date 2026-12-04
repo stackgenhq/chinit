@@ -32,8 +32,14 @@ Four commands from zero to a running cluster:
 tofu init
 tofu apply -var 'cluster_name=demo' -var 'region=us-west-2' -var 'alert_emails=["ops@example.com"]'
 tofu output node_endpoints     # who to connect to
-tofu output connect_writer     # ready-to-run client command
+eval "$(tofu output -raw shell_writer)"   # SSM shell on a writer, from your laptop
 ```
+
+Then, inside that session, run the command printed by
+`tofu output -raw connect_writer` to open `clickhouse client`. The cluster
+has no public endpoint, so Session Manager is the way in. Install the
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+for the AWS CLI once.
 
 ## The security posture you get by default
 
@@ -79,26 +85,25 @@ tofu output connect_writer     # ready-to-run client command
 
 ## Prerequisites
 
-1. **A golden AMI** built from [`images/aws`](../../images/aws), or pass
-   nothing in `us-west-2` and the module auto-resolves the latest public
-   stackgenhq/chinit golden AMI (`golden_ami_id = null`).
-   ```bash
-   cd images/aws
-   packer init .
-   packer build -var-file=defaults.pkrvars.hcl clickhouse.pkr.hcl
-   ```
-2. **AWS credentials** (any standard source) with permissions for EC2, VPC,
+1. **AWS credentials** (any standard source) with permissions for EC2, VPC,
    S3, DynamoDB, Secrets Manager, Lambda, CloudWatch, Route 53, IAM,
    GuardDuty, and Security Hub.
-3. **The ACME provider** declared once in your root module (the
-   [dns_tls](../modules/dns_tls) module can issue Let's Encrypt certs; the
-   provider schema requires `server_url` at config time even if you never
-   use it):
-   ```hcl
-   provider "acme" {
-     server_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
-   }
-   ```
+
+In `us-west-2` that is all: leave `golden_ami_id = null` and the module
+resolves the latest public stackgenhq/chinit golden AMI. In any other
+region, copy it there ([installation guide](../../docs/installation.md#start-immediately-with-the-public-aws-golden-amis))
+or build your own, and pass its id:
+
+```bash
+cd images/aws
+packer init .
+packer build -var-file=defaults.pkrvars.hcl -var region=<your-region> clickhouse.pkr.hcl
+```
+
+Only the root needs `provider "aws"`. Let's Encrypt certificates for
+ClickHouse-terminated TLS are a separate, opt-in module
+([`modules/acme`](./modules/acme)) that brings its own `acme` provider
+requirement.
 
 ## Provenance
 
@@ -114,7 +119,8 @@ the way.
 ## Key Outputs
 
 - `node_endpoints` — private DNS hostnames per role
-- `connect_writer` — a ready-to-run `clickhouse client` one-liner
+- `shell_writer` — a ready-to-run SSM session onto a running writer (from your laptop)
+- `connect_writer` — a ready-to-run `clickhouse client` one-liner (inside the VPC / that session)
 - `secrets` — the Secrets Manager secret names (values resolve at boot)
 - `writers_asg_name` / `readers_asg_name` — ASG names for scaling operations
 - `alert_topic_arn` — the SNS topic carrying alarms + security findings

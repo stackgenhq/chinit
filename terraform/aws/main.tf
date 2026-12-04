@@ -161,9 +161,9 @@ module "clickhouse" {
   depends_on = [module.storage, module.secrets]
 }
 
-data "aws_ami" "public_golden" {
+data "aws_ami_ids" "public_golden" {
   count            = var.golden_ami_id == null ? 1 : 0
-  most_recent      = true
+  owners           = length(var.golden_ami_owners) > 0 ? var.golden_ami_owners : null
   executable_users = ["all"]
 
   filter {
@@ -190,10 +190,19 @@ data "aws_ami" "public_golden" {
     name   = "state"
     values = ["available"]
   }
+
+  # Newest first. A bare aws_ami lookup fails with an opaque "no results"
+  # outside the publishing region; this names the fix instead.
+  lifecycle {
+    postcondition {
+      condition     = length(self.ids) > 0
+      error_message = "No public stackgenhq/chinit golden AMI in ${var.region}: it is published to us-west-2 only. Copy it into this region (docs/installation.md) or build one from images/aws, then set golden_ami_id."
+    }
+  }
 }
 
 locals {
-  golden_ami_id = var.golden_ami_id != null ? var.golden_ami_id : data.aws_ami.public_golden[0].id
+  golden_ami_id = var.golden_ami_id != null ? var.golden_ami_id : data.aws_ami_ids.public_golden[0].ids[0]
 }
 
 # ----------------------------------------------------------------------------

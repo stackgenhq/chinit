@@ -6,19 +6,12 @@
 # Copy this directory as your root, set the two required variables, and:
 #   tofu init && tofu apply
 #
-# Prereq: a golden AMI built from images/aws (packer build …); pass its id
-# as golden_ami_id, or leave null in us-west-2 to auto-resolve the public
-# stackgenhq/chinit golden AMI.
+# golden_ami_id = null resolves the public stackgenhq/chinit golden AMI,
+# published to us-west-2. In another region copy it (docs/installation.md)
+# or build one from images/aws (packer build …) and pass its id.
 
 provider "aws" {
   region = "us-west-2"
-}
-
-# The dns_tls module can issue Let's Encrypt certs via DNS-01. Configure
-# the ACME provider once at the ROOT (the provider schema demands
-# server_url at config time even when the ACME path is unused).
-provider "acme" {
-  server_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
 }
 
 module "clickhouse" {

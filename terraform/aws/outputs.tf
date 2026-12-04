@@ -103,3 +103,8 @@ output "connect_writer" {
   description = "Ready-to-run clickhouse client command for a writer slot (use: $(tofu output connect_writer --raw))."
   value       = "clickhouse client --host writer-0.${var.dns_zone_name} --port 9000 --user writer --password $(aws secretsmanager get-secret-value --secret-id ${module.secrets.writer_password_secret_name} --query SecretString --output text)"
 }
+
+output "shell_writer" {
+  description = "Ready-to-run SSM session onto a running writer from your laptop (needs the AWS CLI + Session Manager plugin; no bastion, no SSH keys). Run connect_writer inside it. Use: eval \"$(tofu output -raw shell_writer)\""
+  value       = "aws ssm start-session --region ${var.region} --target $(aws ec2 describe-instances --region ${var.region} --filters Name=tag:Cluster,Values=${var.cluster_name} Name=tag:NodeType,Values=writer Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+}

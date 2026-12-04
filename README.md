@@ -60,9 +60,17 @@ The companion **Packer templates** in [`images/`](./images) pre-bake ClickHouse,
 
 Want to see `chinit` bootstrap a 3-node ClickHouse + Keeper cluster (`keeper-0`, `writer-0`, `reader-0`) with full `systemd` timer parity on your laptop before touching AWS or Azure?
 
-Our GitHub Actions workflow publishes a prebuilt multi-arch (`linux/amd64`, `linux/arm64`) node image to `ghcr.io/stackgenhq/chinit-node:latest` with the default configuration bundle, secrets, and per-role specs baked in. Drop this `compose.yaml` into any empty directory and run `docker compose up -d --wait`:
+One command, no clone, no file (Docker Compose 2.34 or later):
+
+```bash
+docker compose -f oci://ghcr.io/stackgenhq/chinit-demo:latest up -d --wait
+```
+
+Our GitHub Actions workflow publishes a prebuilt multi-arch (`linux/amd64`, `linux/arm64`) node image to `ghcr.io/stackgenhq/chinit-node:latest` with the default configuration bundle, secrets, and per-role specs baked in, and publishes the compose file below as that `chinit-demo` artifact. On an older Compose, drop this `compose.yaml` into any empty directory and run `docker compose up -d --wait`:
 
 ```yaml
+name: chinit-demo
+
 x-chinit-node: &chinit-node
   image: ghcr.io/stackgenhq/chinit-node:latest
   privileged: true
@@ -224,17 +232,17 @@ Boot the cluster, inspect fleet health, and verify `ReplicatedMergeTree` replica
 docker compose up -d --wait
 
 # Inspect settled leases, node health, and active systemd maintenance timers
-docker compose exec writer-0 chinit fleet-status
-docker compose exec writer-0 systemctl list-timers 'chinit-*' --no-pager
+docker compose -p chinit-demo exec writer-0 chinit fleet-status
+docker compose -p chinit-demo exec writer-0 systemctl list-timers 'chinit-*' --no-pager
 
 # Write a row on writer-0 and read it back from reader-0
-docker compose exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
+docker compose -p chinit-demo exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "INSERT INTO default.events (source, message) VALUES ('compose', 'hello chinit')"
-docker compose exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
+docker compose -p chinit-demo exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "SELECT * FROM default.events"
 
 # Tear down when finished
-docker compose down -v
+docker compose -p chinit-demo down -v
 ```
 
 See [`deploy/compose/README.md`](./deploy/compose/README.md) for custom bundle/spec mounts and the end-to-end Ginkgo acceptance suite.
@@ -244,15 +252,27 @@ See [`deploy/compose/README.md`](./deploy/compose/README.md) for custom bundle/s
 The quickest way to deploy a full cloud cluster is with the **Terraform modules**, which provision the lease table, private DNS zone, secrets, instance IAM/RBAC roles, SHA-verified configuration bundle, and the four node roles (`writer`, `reader`, `keeper`, and optional `backup`):
 
 ```hcl
-module "clickhouse" {
-  source = "github.com/stackgenhq/chinit//terraform/aws" # or .../terraform/azure
+provider "aws" {
+  region = "us-west-2"
+}
 
-  cluster_name  = "demo"
-  golden_ami_id = "ami-…" # built from images/aws (or a gallery image ID on Azure)
-  dns_zone_name = "clickhouse.internal"
-  subnet_cidr   = "10.42.0.0/24"
+module "clickhouse" {
+  source = "github.com/stackgenhq/chinit//terraform/aws?ref=<release-tag>"
+
+  cluster_name = "demo"
+  region       = "us-west-2"
+  alert_emails = ["ops@example.com"]
+  # golden_ami_id = null resolves the public golden AMI (us-west-2);
+  # in other regions copy it there or build images/aws and pass its id
 }
 ```
+
+```bash
+tofu init && tofu apply
+eval "$(tofu output -raw shell_writer)"   # SSM shell on a writer, then run: tofu output -raw connect_writer
+```
+
+On Azure, use `.../terraform/azure` with a Compute Gallery image built from [`images/azure`](./images/azure).
 
 See [`terraform/`](./terraform) for full module documentation and examples.
 

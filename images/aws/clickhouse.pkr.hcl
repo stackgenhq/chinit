@@ -156,6 +156,12 @@ variable "chinit_download_token" {
   sensitive   = true
 }
 
+variable "ami_copy_regions" {
+  type        = list(string)
+  description = "Extra regions the finished AMI is copied into (ami_regions), for your own builds that serve several regions. Each copy carries the same name, description, tags and launch/snapshot permissions. A public copy stays unencrypted (and shareable) only where EBS encryption-by-default is off in the target region."
+  default     = []
+}
+
 variable "ami_description" {
   type        = string
   description = "Optional custom Description shown in DescribeImages and the console launch dialog (empty = auto-generated with ClickHouse version, build_flavor, and chinit_version so external AWS accounts can inspect metadata without owner-only tags)."
@@ -200,7 +206,7 @@ source "amazon-ebs" "clickhouse" {
   # ami_name carries the ClickHouse version + timestamp so Terraform and
   # external AWS accounts can pin or filter `golden_ami_id` by name/flavor.
   ami_name    = "clickhouse-golden-${var.clickhouse_version}-{{timestamp}}"
-  ami_regions = [var.region]
+  ami_regions = distinct(concat([var.region], var.ami_copy_regions))
   # Cross-account metadata: AWS hides resource tags from other AWS accounts
   # on public AMIs, so Description carries the flavor, ClickHouse version,
   # and chinit version visible in DescribeImages across all accounts.

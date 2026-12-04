@@ -46,9 +46,17 @@ You can evaluate `chinit`'s full `systemd` boot pipeline, ordinal lease claiming
 
 GitHub Actions builds and publishes a multi-arch (`linux/amd64`, `linux/arm64`) node image to `ghcr.io/stackgenhq/chinit-node:latest` containing ClickHouse, `systemd`, `otelcol`, `/usr/local/bin/chinit`, and a pre-baked local configuration bundle, secrets, and per-role specs.
 
+With Docker Compose 2.34 or later you can skip the file entirely: this boots the cluster, then continue with the checks in step 2.
+
+```bash
+docker compose -f oci://ghcr.io/stackgenhq/chinit-demo:latest up -d --wait
+```
+
 ### 1. Save this `compose.yaml` in any empty directory
 
 ```yaml
+name: chinit-demo
+
 x-chinit-node: &chinit-node
   image: ghcr.io/stackgenhq/chinit-node:latest
   privileged: true
@@ -211,22 +219,22 @@ volumes:
 docker compose up -d --wait
 
 # Inspect chinit-boot journal, active systemd maintenance timers, and fleet status
-docker compose exec writer-0 journalctl -u chinit-boot.service --no-pager
-docker compose exec writer-0 systemctl list-timers --all --no-pager
-docker compose exec writer-0 chinit fleet-status
+docker compose -p chinit-demo exec writer-0 journalctl -u chinit-boot.service --no-pager
+docker compose -p chinit-demo exec writer-0 systemctl list-timers --all --no-pager
+docker compose -p chinit-demo exec writer-0 chinit fleet-status
 
 # Insert a row on writer-0 and verify ReplicatedMergeTree replication on reader-0
-docker compose exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
+docker compose -p chinit-demo exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "INSERT INTO default.events (source, message) VALUES ('compose', 'hello chinit')"
 
-docker compose exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
+docker compose -p chinit-demo exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "SELECT * FROM default.events"
 
 # Query Prometheus metrics exposed by chinit-exporter (:9150 on writer-0, :19150 on reader-0)
 curl -s http://localhost:9150/metrics | head -n 30
 
 # Tear down the cluster and volumes when finished
-docker compose down -v
+docker compose -p chinit-demo down -v
 ```
 
 > **Customizing local specs or building from source:** If you clone the repository, [`deploy/compose/docker-compose.yaml`](https://github.com/stackgenhq/chinit/blob/main/deploy/compose/docker-compose.yaml) bind-mounts `./specs`, `./bundle`, and `./secrets` so you can iterate on `chi.yaml` or `chinit.yaml` live and run `docker compose up --build -d`.
@@ -235,7 +243,7 @@ docker compose down -v
 
 ## Step 1: Install the Binary on a Cloud VM (or Launch the Golden AMI)
 
-If you are on AWS in `us-west-2`, you can skip straight to Step 2 by launching our public golden AMI (`ami-0eaa398497899f070`), which already has ClickHouse `26.8.36.3` and `chinit` baked in.
+On AWS you can skip straight to Step 2 by launching our public golden AMI, which already has ClickHouse and `chinit` baked in (published in `us-west-2`; see [Installation](../installation/#start-immediately-with-the-public-aws-golden-amis) to look it up or copy it to your region).
 
 On your own Ubuntu/Debian/RHEL VM, download the static binary and verify its cryptographic checksum:
 

@@ -72,35 +72,43 @@ The [`images/`](https://github.com/stackgenhq/chinit/tree/main/images) directory
 
 ### Start Immediately with the Public AWS Golden AMIs
 
-To evaluate `chinit` without running Packer first, launch one of our prebuilt public AMIs in `us-west-2`:
+To evaluate `chinit` without running Packer first, launch one of our prebuilt public AMIs. Every release publishes both flavors in `us-west-2`; look up the latest one:
 
-| Flavor | AMI ID (`us-west-2`) | Pre-Installed Stack |
+| Flavor | Name filter | Pre-Installed Stack |
 |---|---|---|
-| **Upstream ClickHouse 26.8 LTS** | `ami-0075eb79e447956ca` | Ubuntu 24.04 LTS (`arm64`), ClickHouse `26.8.36.3`, `chinit` `0.2.6`, `clickhouse-backup` `2.5.0`, AWS CLI v2, CloudWatch & OTel Collector agents |
-| **Altinity Antalya 26.8 LTS (CAS)** | `ami-04292dd0d9281579e` | Ubuntu 24.04 LTS (`arm64`), Altinity Antalya ClickHouse `26.8.34.20001.altinityantalya`, `chinit` `0.2.6`, `clickhouse-backup` `2.5.0`, AWS CLI v2, CloudWatch & OTel Collector agents |
+| **Upstream ClickHouse 26.8 LTS** | `*(upstream)*` | Ubuntu 24.04 LTS (`arm64`), upstream ClickHouse, `chinit`, `clickhouse-backup`, AWS CLI v2, CloudWatch & OTel Collector agents |
+| **Altinity Antalya 26.8 LTS (CAS)** | `*(antalya)*` | Ubuntu 24.04 LTS (`arm64`), Altinity Antalya ClickHouse, `chinit`, `clickhouse-backup`, AWS CLI v2, CloudWatch & OTel Collector agents |
 
 ```bash
+REGION=us-west-2
+FLAVOR=upstream       # or antalya
+AMI_ID=$(aws ec2 describe-images --region "$REGION" --executable-users all \
+  --filters "Name=name,Values=clickhouse-golden-*" \
+            "Name=description,Values=*(${FLAVOR})*https://github.com/stackgenhq/chinit*" \
+            "Name=architecture,Values=arm64" "Name=is-public,Values=true" \
+  --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text)
+
 aws ec2 run-instances \
-  --region us-west-2 \
-  --image-id ami-04292dd0d9281579e \
+  --region "$REGION" \
+  --image-id "$AMI_ID" \
   --instance-type c8g.large \
   --user-data file://wrapper.sh
 ```
 
-Running in another AWS region? Copy the AMI into your own account (which also encrypts the snapshot with your account's KMS key):
+The Terraform module runs the same lookup when `golden_ami_id = null`. Name and description filters alone can match a look-alike public AMI, so for production pin `golden_ami_id` (or `golden_ami_owners`) to an image you have verified. For any other region, copy it into your account there (this also encrypts it with your account's key), then pass the new id as `golden_ami_id`:
 
 ```bash
 aws ec2 copy-image \
-  --source-region us-west-2 \
-  --source-image-id ami-04292dd0d9281579e \
+  --source-region "$REGION" \
+  --source-image-id "$AMI_ID" \
   --region <your-region> \
   --encrypted \
-  --name clickhouse-golden-26.8.34.20001.altinityantalya
+  --name "clickhouse-golden-${FLAVOR}"
 ```
 
 <div class="callout callout-warn">
   <div class="callout-title">Note on Root Snapshot Encryption</div>
-  AWS prohibits sharing AMIs publicly if their backing snapshot is encrypted. For that reason, the public evaluation AMI in <code>us-west-2</code> uses an unencrypted snapshot. Always pass <code>--encrypted</code> when copying it to your account or build directly from <code>images/aws</code> (where EBS encryption is enabled by default).
+  AWS prohibits sharing AMIs publicly if their backing snapshot is encrypted. For that reason, the public evaluation AMIs use an unencrypted snapshot. Always pass <code>--encrypted</code> when copying one into your account, or build directly from <code>images/aws</code> (where EBS encryption is enabled by default).
 </div>
 
 ### Build a Custom Image with Packer

@@ -34,7 +34,7 @@ only, no load balancers, no public exposure, no static credentials. See
 
 | Cloud | Module | Prerequisites |
 |---|---|---|
-| AWS | [`aws/`](./aws) | A golden AMI (built from [`images/aws`](../images/aws), or auto-resolved from the public AMI in us-west-2) + an ACME provider block in your root |
+| AWS | [`aws/`](./aws) | AWS credentials. The public golden AMI auto-resolves in us-west-2; elsewhere copy it or build one from [`images/aws`](../images/aws) |
 | Azure | [`azure/`](./azure) | A golden Compute Gallery image (built from [`images/azure`](../images/azure)) and an Azure Resource Group |
 
 ## Contract Modules (`<cloud>/modules/chinit`)
@@ -79,7 +79,7 @@ aws/                            Self-contained AWS cluster module
   examples/cluster/             Minimal AWS example
   modules/                      AWS modules (contract + ecosystem)
     chinit/                     Contract: spec/bundle/user-data renderer
-    clickhouse/ compute/ dns_tls/ monitoring/
+    acme/ clickhouse/ compute/ dns_tls/ monitoring/
     network/ secrets/ security/ storage/
 azure/                          Self-contained Azure cluster module
   examples/cluster/             Minimal Azure example
@@ -104,7 +104,8 @@ of the surrounding infrastructure managed:
 | [`network`](./aws/modules/network) | VPC (aws-ia/vpc pinned), per-role security groups, S3 gateway endpoint, flow logs |
 | [`storage`](./aws/modules/storage) | Data/backup buckets, lifecycle tiering, per-tenant IAM policy documents |
 | [`secrets`](./aws/modules/secrets) | Secrets Manager passwords + custom rotation Lambda |
-| [`dns_tls`](./aws/modules/dns_tls) | Route53 zones/records, ACM or ACME (Let's Encrypt) certs |
+| [`dns_tls`](./aws/modules/dns_tls) | Route53 zones/records, ACM certs |
+| [`acme`](./aws/modules/acme) | Opt-in Let's Encrypt (DNS-01) wildcard certs in Secrets Manager for ClickHouse-terminated TLS; the only module that needs the `acme` provider |
 | [`monitoring`](./aws/modules/monitoring) | CloudWatch alarms, scaling guidance, budgets |
 | [`security`](./aws/modules/security) | GuardDuty + Security Hub + findings delivery |
 
