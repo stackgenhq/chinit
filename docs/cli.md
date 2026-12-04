@@ -78,7 +78,7 @@ chinit boot [-spec /var/lib/clickhouse-bootstrap/chinit.yaml] [-cloud aws|azure]
 
 | Subcommand | Mode | What It Accomplishes |
 |---|---|---|
-| `fleet-status` | On demand | Prints a real-time cluster table (hostname, role, health probe, ClickHouse version, active spec hash, cordon state, and heartbeat age). Pass `-json` for automation. |
+| `fleet-status` | On demand | Prints a real-time cluster table (hostname, role, health probe, ClickHouse version, active spec hash, cordon state, and heartbeat age). A node with no heartbeat for five minutes shows health `unknown` (for example, one terminated without draining). Exits `2` when any node is degraded, unknown or cordoned. Pass `-json` for automation (`stale: true` marks the unknown rows). |
 | `cordon <host>` / `uncordon <host>` | On demand | Marks a node as cordoned for maintenance — excluding it from voluntary task dispatch and healthy disruption-budget counts while keeping its lease alive. |
 | `fleet-rollout` | On demand | Dispatches a cluster-wide rolling update (`-target-version V [-role writer\|reader\|keeper]`), enforcing disruption budgets and Keeper Raft `mntr` quorum gates. |
 | `fleet-converge` | Every 5 min | Runs on the active coordinator writer (`writer-0` or vacancy-elected successor) to monitor fleet tasks, bump `epoch` on stalled executors, and re-dispatch within retry budgets. |

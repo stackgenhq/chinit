@@ -106,8 +106,11 @@ func probeLocalServer(ctx context.Context) (string, port.NodeHealth) {
 
 // runFleetStatus is `chinit fleet-status [-json] [-state FILE]`: the
 // fleet's status table (the operator's Status-object equivalent at
-// the VM level). The exit code carries the fleet verdict for scripts:
-// 0 all healthy, 2 any degraded/cordoned.
+// the VM level). A row without a heartbeat for port.StatusStaleAfter
+// shows health "unknown" (the node stopped publishing, e.g. it was
+// terminated without draining). The exit code carries the fleet
+// verdict for scripts: 0 all healthy, 2 any degraded, unknown or
+// cordoned.
 func runFleetStatus(args []string) error {
 	fs := flag.NewFlagSet("chinit fleet-status", flag.ContinueOnError)
 	statePath := fs.String("state", service.ChinitStatePath, "state file path")
@@ -133,6 +136,7 @@ func runFleetStatus(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	now := time.Now()
 	rows, err := publisher.ListStatus(ctx, port.NodeStatusList{Table: table})
 	if err != nil {
 		return fmt.Errorf("fleet-status: %w", err)
@@ -144,8 +148,8 @@ func runFleetStatus(args []string) error {
 			if i == len(rows)-1 {
 				sep = ""
 			}
-			fmt.Printf("  {\"hostname\": %q, \"role\": %q, \"instance_id\": %q, \"spec_hash\": %q, \"ch_version\": %q, \"health\": %q, \"keeper_quorum\": %t, \"cordoned\": %t, \"updated_at\": %d}%s\n",
-				row.Hostname, row.Role, row.InstanceID, row.SpecHash, row.ClickHouseVersion, row.Health, row.KeeperQuorum, row.Cordoned, row.UpdatedAt, sep)
+			fmt.Printf("  {\"hostname\": %q, \"role\": %q, \"instance_id\": %q, \"spec_hash\": %q, \"ch_version\": %q, \"health\": %q, \"stale\": %t, \"keeper_quorum\": %t, \"cordoned\": %t, \"updated_at\": %d}%s\n",
+				row.Hostname, row.Role, row.InstanceID, row.SpecHash, row.ClickHouseVersion, row.Health, row.IsStale(now), row.KeeperQuorum, row.Cordoned, row.UpdatedAt, sep)
 		}
 		fmt.Printf("]\n")
 		return nil
@@ -158,19 +162,23 @@ func runFleetStatus(args []string) error {
 		"HOSTNAME", "ROLE", "HEALTH", "CH-VERSION", "SPEC-HASH-8", "CORDONED", "KEEPER", "AGE")
 	degraded := 0
 	for _, row := range rows {
-		age := time.Since(time.Unix(row.UpdatedAt, 0)).Round(time.Second)
+		age := now.Sub(time.Unix(row.UpdatedAt, 0)).Round(time.Second)
+		health := string(row.Health)
+		if row.IsStale(now) {
+			health = "unknown"
+		}
 		specHash := ""
 		if len(row.SpecHash) >= 8 {
 			specHash = row.SpecHash[:8]
 		}
 		fmt.Printf("%-16s %-8s %-8s %-10s %-12s %-8t %-7t %s\n",
-			row.Hostname, row.Role, row.Health, row.ClickHouseVersion, specHash, row.Cordoned, row.KeeperQuorum, age)
-		if row.Health != port.NodeHealthy || row.Cordoned {
+			row.Hostname, row.Role, health, row.ClickHouseVersion, specHash, row.Cordoned, row.KeeperQuorum, age)
+		if row.Health != port.NodeHealthy || row.IsStale(now) || row.Cordoned {
 			degraded++
 		}
 	}
 	if degraded > 0 {
-		return exitCodeErrorf(2, "fleet-status: %d node(s) degraded or cordoned", degraded)
+		return exitCodeErrorf(2, "fleet-status: %d node(s) degraded, unknown or cordoned", degraded)
 	}
 	fmt.Printf("fleet-status: %d node(s), all healthy\n", len(rows))
 	return nil

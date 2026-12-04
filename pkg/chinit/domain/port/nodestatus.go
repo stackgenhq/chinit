@@ -5,6 +5,7 @@ package port
 
 import (
 	"context"
+	"time"
 )
 
 // NodeHealth is the fleet-status row's verdict on a node. Derived from
@@ -52,6 +53,20 @@ type NodeStatus struct {
 	// UpdatedAt is the publish time (unix seconds; a stale row is
 	// "unknown", never healthy).
 	UpdatedAt int64
+}
+
+// StatusStaleAfter is how long a status row may go without a heartbeat
+// before readers treat the node's health as unknown. Nodes publish on
+// every lease-renew tick (once a minute); five missed ticks rule out
+// timer jitter and a slow renew while still flagging a node that
+// vanished without draining well inside its lease TTL.
+const StatusStaleAfter = 5 * time.Minute
+
+// IsStale reports whether the row's last heartbeat is older than
+// StatusStaleAfter at now. A row that never recorded a publish time is
+// stale: its health cannot be vouched for.
+func (s NodeStatus) IsStale(now time.Time) bool {
+	return s.UpdatedAt <= 0 || now.Sub(time.Unix(s.UpdatedAt, 0)) > StatusStaleAfter
 }
 
 // NodeStatusPublish is the input to StatusPublisher.PublishStatus.

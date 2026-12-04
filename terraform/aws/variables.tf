@@ -34,9 +34,20 @@ variable "tags" {
 # Golden AMI
 # ----------------------------------------------------------------------------
 variable "golden_ami_id" {
-  description = "Golden AMI id built from images/aws (packer). null = auto-resolve the latest public stackgenhq/chinit golden AMI for the cas_enabled flavor (us-west-2 carries both public flavors)."
+  description = "Golden AMI id built from images/aws (packer). null = auto-resolve the latest public stackgenhq/chinit golden AMI for the cas_enabled flavor (published to us-west-2 only; elsewhere copy it or build one from images/aws and pass its id)."
   type        = string
   default     = null
+}
+
+variable "golden_ami_owners" {
+  description = "Optional AWS account ids (or \"self\") the golden_ami_id = null lookup accepts images from. Empty matches by name and description only, which any account's public AMI could imitate; set it to the account you trust, or pin golden_ami_id."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for o in var.golden_ami_owners : can(regex("^([0-9]{12}|self)$", o))])
+    error_message = "golden_ami_owners must list 12-digit AWS account ids (or \"self\")."
+  }
 }
 
 # ----------------------------------------------------------------------------

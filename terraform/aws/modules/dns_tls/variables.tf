@@ -10,11 +10,6 @@ variable "cluster_name" {
   type        = string
 }
 
-variable "aws_region" {
-  description = "AWS region (used by the ACME Route53 challenge provider)"
-  type        = string
-}
-
 variable "vpc_id" {
   description = "VPC id to associate the private hosted zone with"
   type        = string
@@ -128,37 +123,10 @@ variable "readers_record_name" {
   default     = "ch"
 }
 
-# ----------------------------------------------------------------------------
-# ACME (passthrough mode only)
-# ----------------------------------------------------------------------------
-variable "acme_email" {
-  description = "Let's Encrypt account email (passthrough mode)"
-  type        = string
-  default     = null
-}
-
-variable "acme_environment" {
-  description = "'staging' (default) for high rate limits while testing; 'production' for trusted certs"
-  type        = string
-  default     = "staging"
-}
-
 variable "public_zone_id" {
-  description = "Route53 public hosted zone id for the ACME DNS-01 challenge (passthrough mode)"
+  description = "Route53 public hosted zone id for the load balancer records; null resolves it from public_zone_name"
   type        = string
   default     = null
-}
-
-variable "tls_secret_prefix" {
-  description = "Secret name prefix for the TLS material in Secrets Manager"
-  type        = string
-  default     = "clickhouse"
-}
-
-variable "allowed_role_arns" {
-  description = "IAM role ARNs (writer/reader/keeper/backup) allowed to read TLS secrets"
-  type        = list(string)
-  default     = []
 }
 
 variable "client_private_zone_name" {

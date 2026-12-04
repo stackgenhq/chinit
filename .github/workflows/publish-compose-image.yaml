@@ -11,6 +11,10 @@ name: Publish Compose Node Image (GHCR)
 # /usr/local/bin/chinit, and the default local Compose bundle, secrets,
 # and per-role specs so users can boot a 3-node local cluster from a
 # single copy-pasted `compose.yaml` with `docker compose up -d`.
+#
+# It also publishes deploy/compose/demo/compose.yaml as an OCI artifact
+# (`ghcr.io/stackgenhq/chinit-demo`), so the demo needs no file at all:
+#   docker compose -f oci://ghcr.io/stackgenhq/chinit-demo:latest up -d --wait
 
 on:
   push:
@@ -62,8 +66,20 @@ jobs:
             VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo "${SHORT_SHA}")"
           fi
 
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=${VERSION}"
+            echo "tags=${TAGS}"
+            # Demo artifact tags mirror the image tags (chinit-node -> chinit-demo).
+            echo "demo_tags=${TAGS//chinit-node:/chinit-demo:}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the README demo matches deploy/compose/demo/compose.yaml
+        # The README embeds the demo file for copy-paste; the OCI artifact
+        # is published from the file. Fail before pushing if they drift.
+        run: |
+          diff -u \
+            <(grep -v '^#' deploy/compose/demo/compose.yaml | sed '/./,$!d') \
+            <(awk '/^```yaml$/{f=1;next} f&&/^```$/{exit} f' README.md)
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -96,3 +112,15 @@ jobs:
             ${{ inputs.clickhouse_version != '' && format('CLICKHOUSE_VERSION={0}', inputs.clickhouse_version) || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Publish the demo compose file as an OCI artifact
+        # `docker compose -f oci://…` (Compose >= 2.34) runs it directly.
+        # --with-env: the per-node CHINIT_* environment is the demo's
+        # topology, not a secret; -y accepts the bind-mount prompt.
+        env:
+          DEMO_TAGS: ${{ steps.version.outputs.demo_tags }}
+        run: |
+          IFS=',' read -ra TAGS <<< "${DEMO_TAGS}"
+          for TAG in "${TAGS[@]}"; do
+            docker compose -f deploy/compose/demo/compose.yaml publish --with-env -y "${TAG}" </dev/null
+          done

@@ -23,6 +23,10 @@ instance launches → chinit boot → node is a healthy cluster member (~2-3 min
 [![License](https://img.shields.io/github/license/stackgenhq/chinit)](./LICENSE)
 [![Go Report Card](https://goreportcard.com/badge/github.com/stackgenhq/chinit)](https://goreportcard.com/report/github.com/stackgenhq/chinit)
 
+**See it heal.** Below, a real recording of the [local demo](#see-it-heal-replace-a-node): reader-0's VM is terminated, and a brand-new VM with a new IP and an empty disk takes over its name and data, with no human in the loop.
+
+![chinit self-healing demo: a replacement VM takes over reader-0's identity and its 1,000 rows](docs/assets/demo/self-heal.gif)
+
 ## What It Does
 
 - **Identifies the node**: Detects the cloud provider (AWS or Azure, with a provider registry for additional clouds), reads instance metadata, and determines the node's role (`writer`, `reader`, `keeper`, or `backup`) from a declarative spec.
@@ -60,9 +64,17 @@ The companion **Packer templates** in [`images/`](./images) pre-bake ClickHouse,
 
 Want to see `chinit` bootstrap a 3-node ClickHouse + Keeper cluster (`keeper-0`, `writer-0`, `reader-0`) with full `systemd` timer parity on your laptop before touching AWS or Azure?
 
-Our GitHub Actions workflow publishes a prebuilt multi-arch (`linux/amd64`, `linux/arm64`) node image to `ghcr.io/stackgenhq/chinit-node:latest` with the default configuration bundle, secrets, and per-role specs baked in. Drop this `compose.yaml` into any empty directory and run `docker compose up -d --wait`:
+One command, no clone, no file (Docker Compose 2.34 or later):
+
+```bash
+docker compose -f oci://ghcr.io/stackgenhq/chinit-demo:latest up -d --wait
+```
+
+Our GitHub Actions workflow publishes a prebuilt multi-arch (`linux/amd64`, `linux/arm64`) node image to `ghcr.io/stackgenhq/chinit-node:latest` with the default configuration bundle, secrets, and per-role specs baked in, and publishes the compose file below as that `chinit-demo` artifact. On an older Compose, drop this `compose.yaml` into any empty directory and run `docker compose up -d --wait`:
 
 ```yaml
+name: chinit-demo
+
 x-chinit-node: &chinit-node
   image: ghcr.io/stackgenhq/chinit-node:latest
   privileged: true
@@ -203,6 +215,35 @@ services:
       retries: 30
       start_period: 20s
 
+  # A brand-new VM for the self-healing demo: new instance id, new IP,
+  # empty disk. Not started by `up`; launch it after stopping reader-0:
+  #   docker compose --profile replacement up -d --wait reader-replacement
+  reader-replacement:
+    <<: *chinit-node
+    profiles: [replacement]
+    hostname: reader-node-r1
+    depends_on:
+      keeper-0:
+        condition: service_healthy
+    environment:
+      CHINIT_CLOUD: compose
+      CHINIT_ROLE: reader
+      CHINIT_REGION: local
+      CHINIT_PRIVATE_IP: 10.142.0.31
+      CHINIT_INSTANCE_ID: compose-reader-r1
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ch-leases:/var/lib/chinit-cluster
+    networks:
+      chnet:
+        ipv4_address: 10.142.0.31
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/lib/cloud/instance/boot-finished && curl -sf http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
 networks:
   chnet:
     driver: bridge
@@ -224,17 +265,49 @@ Boot the cluster, inspect fleet health, and verify `ReplicatedMergeTree` replica
 docker compose up -d --wait
 
 # Inspect settled leases, node health, and active systemd maintenance timers
-docker compose exec writer-0 chinit fleet-status
-docker compose exec writer-0 systemctl list-timers 'chinit-*' --no-pager
+docker compose -p chinit-demo exec writer-0 chinit fleet-status
+docker compose -p chinit-demo exec writer-0 systemctl list-timers 'chinit-*' --no-pager
 
 # Write a row on writer-0 and read it back from reader-0
-docker compose exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
+docker compose -p chinit-demo exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "INSERT INTO default.events (source, message) VALUES ('compose', 'hello chinit')"
-docker compose exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
+docker compose -p chinit-demo exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "SELECT * FROM default.events"
+```
 
-# Tear down when finished
-docker compose down -v
+#### See it heal: replace a node
+
+Cloud VMs are disposable: Spot reclaims them, health checks replace them, image rolls recycle them. With chinit, the replacement takes over the old node's identity and data. You can watch it happen in a couple of minutes:
+
+```bash
+# 1. Write 1,000 rows to keep
+docker compose -p chinit-demo exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
+  --query "INSERT INTO default.events (source, message) SELECT 'heal', concat('row ', toString(number)) FROM numbers(1000)"
+
+# 2. Terminate reader-0. Its shutdown drain stops replication and releases the reader-0 lease.
+docker compose -p chinit-demo stop reader-0
+
+# 3. Launch a replacement VM: new instance id, new IP (10.142.0.31), empty disk
+docker compose -f oci://ghcr.io/stackgenhq/chinit-demo:latest --profile replacement up -d --wait reader-replacement
+# (with your own compose.yaml: docker compose --profile replacement up -d --wait reader-replacement)
+
+# 4. The new VM is now reader-0, and the data replicated back to it
+docker compose -p chinit-demo exec reader-replacement clickhouse-client --user admin --password compose-admin-pass \
+  --query "SELECT hostName() AS vm, getMacro('replica') AS identity, count() AS rows FROM default.events WHERE source = 'heal'"
+docker compose -p chinit-demo exec writer-0 getent hosts reader-0   # peers now resolve reader-0 to the new IP
+docker compose -p chinit-demo exec writer-0 chinit fleet-status
+```
+
+Step 4 prints `reader-node-r1  reader-0  1000` and `10.142.0.31  reader-0 reader-0.ch.local`.
+
+Use `kill` instead of `stop` to simulate a Spot reclaim with no warning. The drain never runs, so `reader-0` stays leased until its lease expires, and the replacement claims the next free slot, `reader-1`. Its boot also waits a few minutes on the unreachable `reader-0` before it finishes. `fleet-status` reports a node that stopped publishing as `unknown` after five minutes, and the writer's dead-replica GC removes its Keeper registration.
+
+From a clone of the repository, [`deploy/compose/demo/heal-demo.sh`](https://github.com/stackgenhq/chinit/blob/main/deploy/compose/demo/heal-demo.sh) runs the same steps with narration, booting the cluster first if needed. It is also what produced the recording.
+
+Tear down when finished:
+
+```bash
+docker compose -p chinit-demo down -v
 ```
 
 See [`deploy/compose/README.md`](./deploy/compose/README.md) for custom bundle/spec mounts and the end-to-end Ginkgo acceptance suite.
@@ -244,15 +317,27 @@ See [`deploy/compose/README.md`](./deploy/compose/README.md) for custom bundle/s
 The quickest way to deploy a full cloud cluster is with the **Terraform modules**, which provision the lease table, private DNS zone, secrets, instance IAM/RBAC roles, SHA-verified configuration bundle, and the four node roles (`writer`, `reader`, `keeper`, and optional `backup`):
 
 ```hcl
-module "clickhouse" {
-  source = "github.com/stackgenhq/chinit//terraform/aws" # or .../terraform/azure
+provider "aws" {
+  region = "us-west-2"
+}
 
-  cluster_name  = "demo"
-  golden_ami_id = "ami-…" # built from images/aws (or a gallery image ID on Azure)
-  dns_zone_name = "clickhouse.internal"
-  subnet_cidr   = "10.42.0.0/24"
+module "clickhouse" {
+  source = "github.com/stackgenhq/chinit//terraform/aws?ref=<release-tag>"
+
+  cluster_name = "demo"
+  region       = "us-west-2"
+  alert_emails = ["ops@example.com"]
+  # golden_ami_id = null resolves the public golden AMI (us-west-2);
+  # in other regions copy it there or build images/aws and pass its id
 }
 ```
+
+```bash
+tofu init && tofu apply
+eval "$(tofu output -raw shell_writer)"   # SSM shell on a writer, then run: tofu output -raw connect_writer
+```
+
+On Azure, use `.../terraform/azure` with a Compute Gallery image built from [`images/azure`](./images/azure).
 
 See [`terraform/`](./terraform) for full module documentation and examples.
 
