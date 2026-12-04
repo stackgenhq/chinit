@@ -23,6 +23,10 @@ instance launches → chinit boot → node is a healthy cluster member (~2-3 min
 [![License](https://img.shields.io/github/license/stackgenhq/chinit)](./LICENSE)
 [![Go Report Card](https://goreportcard.com/badge/github.com/stackgenhq/chinit)](https://goreportcard.com/report/github.com/stackgenhq/chinit)
 
+**See it heal.** Below, a real recording of the [local demo](#see-it-heal-replace-a-node): reader-0's VM is terminated, and a brand-new VM with a new IP and an empty disk takes over its name and data, with no human in the loop.
+
+![chinit self-healing demo: a replacement VM takes over reader-0's identity and its 1,000 rows](docs/assets/demo/self-heal.gif)
+
 ## What It Does
 
 - **Identifies the node**: Detects the cloud provider (AWS or Azure, with a provider registry for additional clouds), reads instance metadata, and determines the node's role (`writer`, `reader`, `keeper`, or `backup`) from a declarative spec.
@@ -211,6 +215,35 @@ services:
       retries: 30
       start_period: 20s
 
+  # A brand-new VM for the self-healing demo: new instance id, new IP,
+  # empty disk. Not started by `up`; launch it after stopping reader-0:
+  #   docker compose --profile replacement up -d --wait reader-replacement
+  reader-replacement:
+    <<: *chinit-node
+    profiles: [replacement]
+    hostname: reader-node-r1
+    depends_on:
+      keeper-0:
+        condition: service_healthy
+    environment:
+      CHINIT_CLOUD: compose
+      CHINIT_ROLE: reader
+      CHINIT_REGION: local
+      CHINIT_PRIVATE_IP: 10.142.0.31
+      CHINIT_INSTANCE_ID: compose-reader-r1
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ch-leases:/var/lib/chinit-cluster
+    networks:
+      chnet:
+        ipv4_address: 10.142.0.31
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/lib/cloud/instance/boot-finished && curl -sf http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
 networks:
   chnet:
     driver: bridge
@@ -240,8 +273,40 @@ docker compose -p chinit-demo exec writer-0 clickhouse-client --user admin --pas
   --query "INSERT INTO default.events (source, message) VALUES ('compose', 'hello chinit')"
 docker compose -p chinit-demo exec reader-0 clickhouse-client --user admin --password compose-admin-pass \
   --query "SELECT * FROM default.events"
+```
 
-# Tear down when finished
+#### See it heal: replace a node
+
+Cloud VMs are disposable: Spot reclaims them, health checks replace them, image rolls recycle them. With chinit, the replacement takes over the old node's identity and data. You can watch it happen in a couple of minutes:
+
+```bash
+# 1. Write 1,000 rows to keep
+docker compose -p chinit-demo exec writer-0 clickhouse-client --user admin --password compose-admin-pass \
+  --query "INSERT INTO default.events (source, message) SELECT 'heal', concat('row ', toString(number)) FROM numbers(1000)"
+
+# 2. Terminate reader-0. Its shutdown drain stops replication and releases the reader-0 lease.
+docker compose -p chinit-demo stop reader-0
+
+# 3. Launch a replacement VM: new instance id, new IP (10.142.0.31), empty disk
+docker compose -f oci://ghcr.io/stackgenhq/chinit-demo:latest --profile replacement up -d --wait reader-replacement
+# (with your own compose.yaml: docker compose --profile replacement up -d --wait reader-replacement)
+
+# 4. The new VM is now reader-0, and the data replicated back to it
+docker compose -p chinit-demo exec reader-replacement clickhouse-client --user admin --password compose-admin-pass \
+  --query "SELECT hostName() AS vm, getMacro('replica') AS identity, count() AS rows FROM default.events WHERE source = 'heal'"
+docker compose -p chinit-demo exec writer-0 getent hosts reader-0   # peers now resolve reader-0 to the new IP
+docker compose -p chinit-demo exec writer-0 chinit fleet-status
+```
+
+Step 4 prints `reader-node-r1  reader-0  1000` and `10.142.0.31  reader-0 reader-0.ch.local`.
+
+Use `kill` instead of `stop` to simulate a Spot reclaim with no warning. The drain never runs, so `reader-0` stays leased until its lease expires, and the replacement claims the next free slot, `reader-1`. Its boot also waits a few minutes on the unreachable `reader-0` before it finishes. `fleet-status` reports a node that stopped publishing as `unknown` after five minutes, and the writer's dead-replica GC removes its Keeper registration.
+
+From a clone of the repository, [`deploy/compose/demo/heal-demo.sh`](https://github.com/stackgenhq/chinit/blob/main/deploy/compose/demo/heal-demo.sh) runs the same steps with narration, booting the cluster first if needed. It is also what produced the recording.
+
+Tear down when finished:
+
+```bash
 docker compose -p chinit-demo down -v
 ```
 

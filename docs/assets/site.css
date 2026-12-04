@@ -441,3 +441,20 @@ h2:hover .anchor-link, h3:hover .anchor-link, h4:hover .anchor-link,
   main { width: 100%; margin: 0; padding: 28px 18px 64px; }
   .copy-btn { opacity: 1; }  /* touchscreens have no hover */
 }
+
+/* Terminal recordings (asciinema-player include) */
+.demo-cast-figure {
+  margin: 1.75rem 0;
+}
+.demo-cast-figure .demo-cast {
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.18);
+}
+.demo-cast-figure img { max-width: 100%; height: auto; border-radius: 8px; }
+.demo-cast-figure figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.9rem;
+  color: #64748b;
+  text-align: center;
+}

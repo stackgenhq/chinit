@@ -1,0 +1,42 @@
+{%- comment -%}
+  Copyright (C) 2026 StackGen, Inc. All rights reserved.
+  SPDX-License-Identifier: Apache-2.0
+
+  Terminal recording player (only on pages with `asciinema: true`
+  frontmatter). Mount a recording with
+    <div class="demo-cast" data-cast="{{ '/assets/demo/x.cast' | relative_url }}"></div>
+  The .cast files are asciinema recordings committed under
+  docs/assets/demo (re-record with deploy/compose/demo/heal-demo.sh).
+  A <noscript> GIF sibling covers readers without JavaScript.
+{%- endcomment -%}
+{%- if page.asciinema -%}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/asciinema-player@3.19.0/dist/bundle/asciinema-player.css">
+<script>
+  (function () {
+    function mount() {
+      var casts = document.querySelectorAll(".demo-cast[data-cast]");
+      if (!casts.length) return;
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/asciinema-player@3.19.0/dist/bundle/asciinema-player.min.js";
+      s.onload = function () {
+        Array.prototype.forEach.call(casts, function (el) {
+          window.AsciinemaPlayer.create(el.getAttribute("data-cast"), el, {
+            fit: "width",
+            theme: "monokai",
+            idleTimeLimit: 2,
+            preload: true,
+            poster: el.getAttribute("data-poster") || "npt:0:45",
+            controls: true
+          });
+        });
+      };
+      document.head.appendChild(s);
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", mount);
+    } else {
+      mount();
+    }
+  })();
+</script>
+{%- endif -%}

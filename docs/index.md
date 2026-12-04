@@ -5,6 +5,7 @@ nav_title: Home
 nav_order: 1
 permalink: /
 mermaid: true
+asciinema: true
 description: >-
   chinit turns a fresh cloud VM into a self-healing ClickHouse cluster
   member in ~2–3 minutes — one static binary, one YAML spec, on AWS
@@ -35,6 +36,12 @@ Running ClickHouse directly on cloud virtual machines (AWS EC2 Auto Scaling Grou
 There is just one catch: **ClickHouse is deeply stateful, while cloud Auto Scaling Groups treat VMs as disposable cattle.**
 
 `chinit` bridges that gap. It is a single static Go binary that turns a newly launched cloud VM into a deterministic, self-healing ClickHouse cluster member in **~2–3 minutes** — and keeps the cluster consistent through Spot interruptions, scale-out bursts, rolling upgrades, and abrupt instance terminations.
+
+<figure class="demo-cast-figure">
+  <div class="demo-cast" data-cast="{{ '/assets/demo/self-heal.cast' | relative_url }}"></div>
+  <noscript><img src="{{ '/assets/demo/self-heal.gif' | relative_url }}" alt="Terminal recording: reader-0 is terminated and a new VM with a new IP and an empty disk takes over the reader-0 identity and its 1,000 rows"></noscript>
+  <figcaption>A real recording of the local demo (51&nbsp;s): reader-0's VM is terminated, and a brand-new VM with a new IP and an empty disk takes over its name and data. No human in the loop.</figcaption>
+</figure>
 
 ```mermaid
 flowchart LR
