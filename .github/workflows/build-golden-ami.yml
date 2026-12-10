@@ -145,9 +145,9 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Setup Packer
-        uses: hashicorp/setup-packer@main
+        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
         with:
-          version: latest
+          version: "1.16.3"
 
       - name: Packer init
         run: packer init ${{ env.PACKER_DIR }}
