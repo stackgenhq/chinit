@@ -91,7 +91,7 @@ x-chinit-node: &chinit-node
 
 services:
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.118.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     command:
       - |
         --config=yaml:
