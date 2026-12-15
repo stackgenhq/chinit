@@ -47,6 +47,8 @@ jobs:
 
       - name: Compute Version
         id: version
+        env:
+          INPUT_FORCE_VERSION: ${{ github.event.inputs.force_version }}
         run: |
           # Get git describe against image tags only (the repo's bare
           # v0.x tags are chinit BINARY releases, not image versions —
@@ -88,8 +90,8 @@ jobs:
           fi
           
           # Allow manual override
-          if [ -n "${{ github.event.inputs.force_version }}" ]; then
-            VERSION="${{ github.event.inputs.force_version }}"
+          if [ -n "${INPUT_FORCE_VERSION}" ]; then
+            VERSION="${INPUT_FORCE_VERSION}"
           fi
           
           # Get short SHA
@@ -122,10 +124,12 @@ jobs:
 
       - name: Build Override Variables
         id: vars
+        env:
+          INPUT_CH_VERSION: ${{ github.event.inputs.clickhouse_version }}
         run: |
           EXTRA_VARS=""
-          if [ -n "${{ github.event.inputs.clickhouse_version }}" ]; then
-            EXTRA_VARS="-var clickhouse_version=${{ github.event.inputs.clickhouse_version }}"
+          if [ -n "${INPUT_CH_VERSION}" ]; then
+            EXTRA_VARS="-var clickhouse_version=${INPUT_CH_VERSION}"
           fi
           # subscription_id comes from the secret (defaults.pkrvars.hcl
           # leaves it empty on purpose — account identifiers are not
