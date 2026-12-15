@@ -261,6 +261,7 @@ jobs:
           INPUT_CH_VERSION: ${{ github.event.inputs.clickhouse_version }}
           INPUT_ANTALYA_CI_SHA: ${{ github.event.inputs.antalya_ci_sha }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          CHINIT_VERSION_OUT: ${{ steps.chinit_ver.outputs.chinit_version }}
         run: |
           # pipefail: without it `packer build | tee` reports tee's exit code
           # (always 0) and a FAILED build looks like a green job.
@@ -276,7 +277,7 @@ jobs:
             CH_VER="${INPUT_CH_VERSION}"
             [ -z "$CH_VER" ] && CH_VER="26.8.36.3"
           fi
-          CHINIT_VER="${{ steps.chinit_ver.outputs.chinit_version }}"
+          CHINIT_VER="${CHINIT_VERSION_OUT}"
           ANTALYA_SHA="${INPUT_ANTALYA_CI_SHA}"
           PUBLIC_AMI="true"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${INPUT_PUBLISH}" = "false" ]; then
