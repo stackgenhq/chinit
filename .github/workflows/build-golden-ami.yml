@@ -163,11 +163,13 @@ jobs:
         #      ensures the chained AMI build always bakes the newly released
         #      tag even when roll-ami cannot push directly to protected main)
         #   3. default pin in clickhouse.pkr.hcl
+        env:
+          INPUT_CHINIT_VERSION: ${{ github.event.inputs.chinit_version }}
+          WF_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          CHINIT_VERSION="${{ github.event.inputs.chinit_version }}"
+          CHINIT_VERSION="${INPUT_CHINIT_VERSION}"
           CHINIT_VERSION="${CHINIT_VERSION#v}"
           if [ -z "$CHINIT_VERSION" ] && [ "${{ github.event_name }}" = "workflow_run" ]; then
-            WF_BRANCH="${{ github.event.workflow_run.head_branch }}"
             if echo "$WF_BRANCH" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
               CHINIT_VERSION="${WF_BRANCH#v}"
             fi
@@ -254,25 +256,31 @@ jobs:
           # GITHUB_TOKEN; packer passes it into the builder as
           # CHINIT_DOWNLOAD_TOKEN (sensitive var — never printed).
           CHINIT_DOWNLOAD_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_ANTALYA_CH_VERSION: ${{ github.event.inputs.antalya_clickhouse_version }}
+          INPUT_BUILD_FLAVOR: ${{ github.event.inputs.build_flavor }}
+          INPUT_CH_VERSION: ${{ github.event.inputs.clickhouse_version }}
+          INPUT_ANTALYA_CI_SHA: ${{ github.event.inputs.antalya_ci_sha }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          CHINIT_VERSION_OUT: ${{ steps.chinit_ver.outputs.chinit_version }}
         run: |
           # pipefail: without it `packer build | tee` reports tee's exit code
           # (always 0) and a FAILED build looks like a green job.
           set -o pipefail
           FLAVOR="${{ matrix.flavor }}"
           if [ "$FLAVOR" = "antalya" ]; then
-            CH_VER="${{ github.event.inputs.antalya_clickhouse_version }}"
-            if [ -z "$CH_VER" ] && [ "${{ github.event.inputs.build_flavor }}" = "antalya" ]; then
-              CH_VER="${{ github.event.inputs.clickhouse_version }}"
+            CH_VER="${INPUT_ANTALYA_CH_VERSION}"
+            if [ -z "$CH_VER" ] && [ "${INPUT_BUILD_FLAVOR}" = "antalya" ]; then
+              CH_VER="${INPUT_CH_VERSION}"
             fi
             [ -z "$CH_VER" ] && CH_VER="26.8.34.20001.altinityantalya"
           else
-            CH_VER="${{ github.event.inputs.clickhouse_version }}"
+            CH_VER="${INPUT_CH_VERSION}"
             [ -z "$CH_VER" ] && CH_VER="26.8.36.3"
           fi
-          CHINIT_VER="${{ steps.chinit_ver.outputs.chinit_version }}"
-          ANTALYA_SHA="${{ github.event.inputs.antalya_ci_sha }}"
+          CHINIT_VER="${CHINIT_VERSION_OUT}"
+          ANTALYA_SHA="${INPUT_ANTALYA_CI_SHA}"
           PUBLIC_AMI="true"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "false" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${INPUT_PUBLISH}" = "false" ]; then
             PUBLIC_AMI="false"
           fi
           EXTRA=""
