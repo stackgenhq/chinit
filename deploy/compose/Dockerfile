@@ -27,13 +27,23 @@ ENV DEBIAN_FRONTEND=noninteractive \
     container=docker
 
 # Layer systemd + minimal runtime utilities onto the official ClickHouse image.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# "apt-get update" is retried because the Ubuntu mirrors fail it while they sync
+# ("File has unexpected size"). APT::Update::Error-Mode=any makes it exit non-zero
+# on any failed index, so a partial update can't install stale packages.
+RUN for attempt in 1 2 3 4 5; do \
+        apt-get -o APT::Update::Error-Mode=any update && break; \
+        [ "$attempt" -lt 5 ] || exit 1; \
+        rm -rf /var/lib/apt/lists/*; \
+        sleep $((attempt * 30)); \
+    done \
+    && apt-get install -y --no-install-recommends \
         systemd \
         systemd-sysv \
         dbus \
         ca-certificates \
         curl \
         openssl \
+        libssl3 \
         iproute2 \
         procps \
         less \
